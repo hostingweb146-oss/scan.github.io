@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>MediCount AI - ប្រព័ន្ធរាប់ឆ្លាតវៃ</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@300;400;700&display=swap" rel="stylesheet">
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.4.0/p5.min.js"></script>
+    <script src="https://unpkg.com/ml5@latest/dist/ml5.min.js"></script>
+<script src="https://unpkg.com/ml5@0.12.2/dist/ml5.min.js"></script>
+    <style>
+        :root {
+            --primary: #0284c7;
+            --success: #10b981;
+            --bg: #f1f5f9;
+            --font-main: 'Kantumruy Pro', sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            font-family: var(--font-main);
+            background-color: var(--bg);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            color: #1e293b;
+        }
+
+        /* App Header */
+        .header {
+            width: 100%;
+            background: white;
+            padding: 15px;
+            text-align: center;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 1.1rem;
+            color: var(--primary);
+            font-weight: 700;
+        }
+
+        /* Camera Container */
+        #canvas-container {
+            width: 92%;
+            margin: 15px auto;
+            border-radius: 16px;
+            overflow: hidden;
+            background: #000;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+            line-height: 0;
+        }
+
+        /* Result Panel */
+        .info-card {
+            width: 92%;
+            background: white;
+            padding: 20px;
+            border-radius: 16px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 0.85rem;
+            color: #64748b;
+            display: block;
+            margin-bottom: 5px;
+        }
+
+        .stat-value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+
+        /* Controls */
+        .actions {
+            width: 92%;
+            display: flex;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-family: var(--font-main);
+            font-weight: 600;
+            font-size: 0.95rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-primary { background: var(--primary); color: white; }
+        .btn-outline { background: white; color: #64748b; border: 1px solid #e2e8f0; }
+
+        .btn:active { transform: scale(0.98); opacity: 0.9; }
+
+        /* Loading Overlay */
+        #loading-overlay {
+            position: fixed;
+            inset: 0;
+            background: white;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+        }
+
+        .loader {
+            width: 45px;
+            height: 45px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    </style>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div class="loader"></div>
+        <p style="margin-top: 20px; font-weight: 400;">កំពុងដំណើរការប្រព័ន្ធរាប់...</p>
+    </div>
+
+    <div class="header">
+        <h1>MEDICOUNT AI</h1>
+    </div>
+
+    <div id="canvas-container">
+        </div>
+
+    <div class="info-card">
+        <div class="stat" style="border-right: 1px solid #f1f5f9;">
+            <span class="stat-label">ចំនួនសរុប</span>
+            <span id="counter" class="stat-value">0</span>
+        </div>
+        <div class="stat">
+            <span class="stat-label">ស្ថានភាព</span>
+            <span id="status" class="stat-value" style="font-size: 1rem; color: var(--success);">ត្រៀមរួចរាល់</span>
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-primary" onclick="captureImage()">ថតរូបទុក</button>
+        <button class="btn btn-outline" onclick="location.reload()">កំណត់ឡើងវិញ</button>
+    </div>
+
+    <script>
+        let video;
+        let detector;
+        let detections = [];
+
+        function setup() {
+            const container = document.getElementById('canvas-container');
+            let w = container.offsetWidth;
+            let h = w * 1.25; // កំណត់កម្ពស់ឱ្យវែងជាងទទឹង (ស្ទីលទូរសព្ទ)
+
+            const canvas = createCanvas(w, h);
+            canvas.parent('canvas-container');
+            
+            // កំណត់ប្រើកាមេរ៉ាក្រោយ
+            const constraints = {
+                video: {
+                    facingMode: "environment",
+                    width: { ideal: 640 },
+                    height: { ideal: 480 }
+                }
+            };
+            video = createCapture(constraints);
+            video.size(w, h);
+            video.hide();
+
+            detector = ml5.objectDetector('cocossd', () => {
+                document.getElementById('loading-overlay').style.display = 'none';
+                detect();
+            });
+        }
+
+        function detect() {
+            detector.detect(video, (err, results) => {
+                if (results) {
+                    detections = results;
+                    document.getElementById('counter').innerText = detections.length;
+                }
+                detect();
+            });
+        }
+
+        function draw() {
+            image(video, 0, 0, width, height);
+
+            for (let i = 0; i < detections.length; i++) {
+                let obj = detections[i];
+                
+                // គូរប្រអប់ជុំវិញវត្ថុ
+                stroke(2, 132, 199);
+                strokeWeight(2);
+                noFill();
+                rect(obj.x, obj.y, obj.width, obj.height, 10);
+                
+                // បង្ហាញឈ្មោះវត្ថុ
+                fill(2, 132, 199);
+                noStroke();
+                rect(obj.x, obj.y - 22, 70, 22, 4);
+                fill(255);
+                textSize(12);
+                textFont('Kantumruy Pro');
+                text(obj.label, obj.x + 6, obj.y - 6);
+            }
+        }
+
+        function captureImage() {
+            saveCanvas('medi_count_result', 'jpg');
+        }
+
+        // Window resize សម្រាប់ Mobile Rotate
+        function windowResized() {
+            const container = document.getElementById('canvas-container');
+            resizeCanvas(container.offsetWidth, container.offsetWidth * 1.25);
+        }
+    </script>
+</body>
+</html>
